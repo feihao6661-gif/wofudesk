@@ -37,6 +37,9 @@ pub fn is_cli(arg: &str) -> bool {
 
 /// Runs a `--wofu-*` command and returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if args[0] == "--wofu-ui" {
+        return ui(args);
+    }
     match run(args) {
         Ok(()) => 0,
         Err(e) => {
@@ -45,6 +48,92 @@ pub fn cli(args: &[String]) -> i32 {
         }
     }
 }
+
+// ------------------------------------------------------------ GUI protocol
+//
+// The Flutter UI runs `WofuDesk --wofu-ui <cmd>` as a child process and reads
+// one JSON object per line from stdout:
+//   {"event":"open","url":...}            login: browser opened
+//   {"event":"model","model":...}         chat: model in use
+//   {"event":"delta","text":...}          chat: streamed fragment
+//   {"event":"done", ...result}           success (last line)
+//   {"event":"error","kind":...,"message":...}
+// `chat` reads {"model":optional,"messages":[...]} from stdin.
+// No bridge regeneration is needed and a stuck request can be cancelled by
+// killing the child.
+
+fn emit(v: serde_json::Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+fn error_kind(e: &Error) -> &'static str {
+    match e {
+        Error::NotLoggedIn(_) => "not_logged_in",
+        Error::Denied(_) => "denied",
+        Error::RateLimited { .. } => "rate_limited",
+        Error::Network(_) => "network",
+        Error::Timeout => "timeout",
+        Error::Uncertain(_) => "uncertain",
+        Error::Server { status: 404, .. } => "not_available",
+        _ => "other",
+    }
+}
+
+fn account_json(a: &wofu_auth::Account) -> serde_json::Value {
+    json!({"logged_in": true, "name": a.display_name(), "username": a.username, "sub": a.sub, "scope": a.scope})
+}
+
+fn ui(args: &[String]) -> i32 {
+    let cmd = args.get(1).map(String::as_str).unwrap_or("");
+    let r = client().and_then(|c| match cmd {
+        "status" => {
+            let mut v = c.account().map(|a| account_json(&a)).unwrap_or_else(|| json!({"logged_in": false}));
+            v["event"] = json!("done");
+            emit(v);
+            Ok(())
+        }
+        "login" => {
+            let a = c.login(&|u| {
+                emit(json!({"event": "open", "url": u}));
+                wofu_auth::open_browser(u)
+            })?;
+            let mut v = account_json(&a);
+            v["event"] = json!("done");
+            emit(v);
+            Ok(())
+        }
+        "logout" => c.logout().map(|_| emit(json!({"event": "done"}))),
+        "models" => c.models().map(|m| emit(json!({"event": "done", "models": m}))),
+        "usage" => c.usage().map(|u| emit(json!({"event": "done", "usage": u}))),
+        "chat" => {
+            let mut input = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut input).map_err(|e| Error::Io(e.to_string()))?;
+            let req: serde_json::Value = serde_json::from_str(&input).map_err(|e| Error::Invalid(format!("请求格式错误：{e}")))?;
+            let model = match req["model"].as_str().filter(|s| !s.is_empty()) {
+                Some(m) => m.to_string(),
+                None => c.models()?.into_iter().next().ok_or_else(|| Error::Invalid("管理员没有开放可用模型".into()))?,
+            };
+            emit(json!({"event": "model", "model": model}));
+            c.chat_stream(&json!({"model": model, "messages": req["messages"]}), &mut |d| {
+                emit(json!({"event": "delta", "text": d}))
+            })?;
+            emit(json!({"event": "done"}));
+            Ok(())
+        }
+        other => Err(Error::Invalid(format!("未知命令 {other}"))),
+    });
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            emit(json!({"event": "error", "kind": error_kind(&e), "message": e.to_string()}));
+            1
+        }
+    }
+}
+
+// ------------------------------------------------------------ human CLI
 
 fn run(args: &[String]) -> wofu_auth::Result<()> {
     let c = client()?;
