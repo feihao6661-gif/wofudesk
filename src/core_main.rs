@@ -156,6 +156,8 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--build-date" {
             println!("{}", crate::BUILD_DATE);
             return None;
+        } else if crate::wofu_account::is_cli(&args[0]) {
+            std::process::exit(crate::wofu_account::cli(&args));
         }
     }
     #[cfg(windows)]
