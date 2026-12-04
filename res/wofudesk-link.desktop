@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=WofuDesk
+NoDisplay=true
+MimeType=x-scheme-handler/wofudesk;
+TryExec=wofudesk
+Exec=wofudesk %u
+Icon=wofudesk
+Terminal=false
+Type=Application
+StartupNotify=false
+StartupWMClass=wofudesk

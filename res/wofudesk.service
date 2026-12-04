@@ -1,0 +1,22 @@
+[Unit]
+Description=WofuDesk
+Requires=network.target
+After=systemd-user-sessions.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/wofudesk --service
+# kill --tray and --server both
+ExecStop=pkill -f "wofudesk --"
+# below two lines do not work, have to use above one line
+#ExecStop=pkill -f "wofudesk --tray"
+#ExecStop=pkill -f "wofudesk --server"
+PIDFile=/run/wofudesk.pid
+KillMode=mixed
+TimeoutStopSec=30
+User=root
+LimitNOFILE=100000
+Environment="PULSE_LATENCY_MSEC=60" "PIPEWIRE_LATENCY=1024/48000"
+
+[Install]
+WantedBy=multi-user.target

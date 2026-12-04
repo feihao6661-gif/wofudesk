@@ -1,0 +1,19 @@
+[Desktop Entry]
+Name=WofuDesk
+GenericName=Remote Desktop
+Comment=Remote Desktop
+Exec=wofudesk %u
+Icon=wofudesk
+Terminal=false
+Type=Application
+StartupNotify=true
+Categories=Network;RemoteAccess;GTK;
+Keywords=internet;linux;dart;rust;remote-control;p2p;teamviewer;rust-lang;rdp;remote-desktop;vnc;
+Actions=new-window;
+StartupWMClass=wofudesk
+
+X-Desktop-File-Install-Version=0.23
+
+[Desktop Action new-window]
+Name=Open a New Window
+Exec=wofudesk %u
